@@ -28,6 +28,7 @@ logger = logging.getLogger("insta_bot")
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 COOKIES_FILE = os.getenv("COOKIES_FILE", "").strip()
 PORT = os.getenv("PORT", "").strip()
+ADMIN_ID = int(os.getenv("ADMIN_ID", "6840013908").strip())
 MAX_FILE_SIZE_BYTES = 49 * 1024 * 1024  # Telegram Bot API ~50 MB upload limit
 
 INSTAGRAM_URL_RE = re.compile(
@@ -161,6 +162,24 @@ async def cmd_help(message: Message) -> None:
     )
 
 
+async def notify_admin_download(bot: Bot, message: Message) -> None:
+    user = message.from_user
+    if not user:
+        return
+    full_name = html.escape(user.full_name or "Noma'lum")
+    username = f"@{html.escape(user.username)}" if user.username else "Yo‘q"
+    text = (
+        "📥 <b>Yangi video yuklandi</b>\n\n"
+        f"👤 <b>Ismi:</b> {full_name}\n"
+        f"🔗 <b>Username:</b> {username}\n"
+        f"🆔 <b>ID:</b> <code>{user.id}</code>"
+    )
+    try:
+        await bot.send_message(chat_id=ADMIN_ID, text=text)
+    except Exception as exc:
+        logger.warning("Adminga xabar yuborib bo'lmadi: %s", exc)
+
+
 @dp.message(F.text)
 async def handle_text(message: Message, bot: Bot) -> None:
     url = extract_instagram_url(message.text or "")
@@ -199,6 +218,7 @@ async def handle_text(message: Message, bot: Bot) -> None:
                 duration=int(info["duration"]) if info.get("duration") else None,
             )
             await status_msg.delete()
+            await notify_admin_download(bot, message)
 
     except DownloadError as exc:
         logger.warning("DownloadError for %s: %s", url, exc)
