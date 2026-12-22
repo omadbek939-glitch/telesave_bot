@@ -12,6 +12,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatAction, ParseMode
 from aiogram.filters import Command, CommandStart
 from aiogram.types import FSInputFile, Message
+from aiohttp import web
 from dotenv import load_dotenv
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
@@ -26,6 +27,7 @@ logger = logging.getLogger("insta_bot")
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 COOKIES_FILE = os.getenv("COOKIES_FILE", "").strip()
+PORT = os.getenv("PORT", "").strip()
 MAX_FILE_SIZE_BYTES = 49 * 1024 * 1024  # Telegram Bot API ~50 MB upload limit
 
 INSTAGRAM_URL_RE = re.compile(
@@ -206,6 +208,22 @@ async def handle_text(message: Message, bot: Bot) -> None:
         await status_msg.edit_text(friendly_error_message(exc))
 
 
+async def _handle_health(_request: web.Request) -> web.Response:
+    return web.Response(text="OK", status=200)
+
+
+async def start_health_server(port: int) -> web.AppRunner:
+    app = web.Application()
+    app.router.add_get("/", _handle_health)
+    app.router.add_get("/health", _handle_health)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, host="0.0.0.0", port=port)
+    await site.start()
+    logger.info("Health-check server 0.0.0.0:%d da ishga tushdi.", port)
+    return runner
+
+
 async def main() -> None:
     if not BOT_TOKEN:
         raise SystemExit(
@@ -218,10 +236,15 @@ async def main() -> None:
         token=BOT_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    logger.info("Bot ishga tushdi...")
+    runner: web.AppRunner | None = None
     try:
+        if PORT:
+            runner = await start_health_server(int(PORT))
+        logger.info("Bot ishga tushdi...")
         await dp.start_polling(bot)
     finally:
+        if runner is not None:
+            await runner.cleanup()
         await bot.session.close()
 
 
